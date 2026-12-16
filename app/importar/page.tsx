@@ -335,13 +335,17 @@ export default function Importar() {
           );
       }
 
-      // 10. Compras con tarjeta ya cargadas: resumen en que se pagan y/o categoría (se regeneran sus cuotas)
+      // 10. Compras con tarjeta ya cargadas: resumen, categoría, monto o cuotas (se regeneran sus cuotas)
       for (const x of chosenPurchaseChanges) {
         const p = x.target!;
         const from = Math.max(1, p.from_installment);
+        const installments = x.change.cuotas ?? p.installments;
         const ok = await savePurchase({
           ...p,
           card_id: p.card_id!,
+          total_amount: x.change.monto ?? p.total_amount,
+          installments,
+          from_installment: Math.min(p.from_installment, installments),
           first_period: x.change.resumen ? addMonths(x.change.resumen, -(from - 1)) : p.first_period,
           category_id: x.category?.id ?? (x.newCategory ? (catIds.get(`expense:${x.newCategory}`) ?? p.category_id) : p.category_id),
           splits: splits.filter((s) => s.purchase_id === p.id).map((s) => ({ name: s.name, amount: s.amount, settled_on: s.settled_on })),
@@ -751,6 +755,10 @@ function PurchaseChangeRow({ x, onToggle }: { x: PlannedPurchaseChange; onToggle
     const to = x.category?.name ?? `${x.newCategory} (nueva)`;
     if (from !== to) edits.push(`${from} → ${to}`);
   }
+  if (p && x.change.monto !== undefined && Math.abs(Number(p.total_amount) - x.change.monto) >= 0.005)
+    edits.push(`${money(Number(p.total_amount))} → ${money(x.change.monto)}`);
+  if (p && x.change.cuotas !== undefined && x.change.cuotas !== p.installments)
+    edits.push(`${p.installments === 1 ? "1 pago" : `${p.installments} cuotas`} → ${x.change.cuotas === 1 ? "1 pago" : `${x.change.cuotas} cuotas`}`);
   return (
     <button
       onClick={onToggle}

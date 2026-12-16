@@ -47,8 +47,9 @@ import { periodForPurchase } from "./cards";
  * Con "antes" se busca el fijo por ese nombre y se le pone el nuevo: { "antes": "Claude", "nombre": "Claude (trabajo IT)", ... }
  * "dia" puede ser un número o "ultimo_habil" (el último día hábil del mes, ej: el sueldo).
  *
- * Cambios sobre compras con tarjeta ya cargadas (resumen en que empiezan a pagarse y/o categoría):
+ * Cambios sobre compras con tarjeta ya cargadas (resumen en que empiezan a pagarse, categoría, monto total y/o cuotas):
  *   "cambios_compras": [{ "buscar": { "tarjeta": "Visa Galicia", "nota": "Zapatillas" }, "resumen": "2026-12", "categoria": "Ropa" }]
+ *   { "buscar": { "tarjeta": "Visa Galicia", "nota": "Zapatillas" }, "monto": 95999.22, "cuotas": 3 }
  * "buscar" tiene que encontrar exactamente un movimiento (fecha exacta, monto con
  * signo y, si se pasan, un texto que contenga la nota y/o el nombre de su categoría).
  */
@@ -131,6 +132,10 @@ export interface ImportPurchaseChange {
   /** YYYY-MM del resumen en que se paga la próxima cuota (en 1 pago: la única) */
   resumen?: string;
   categoria?: string;
+  /** Nuevo monto total de la compra */
+  monto?: number;
+  /** Nueva cantidad de cuotas */
+  cuotas?: number;
 }
 
 export interface ImportFile {
@@ -316,7 +321,13 @@ export function parseImport(text: string): ImportFile {
     }
     const resumen = typeof x.resumen === "string" && /^\d{4}-\d{2}$/.test(x.resumen) ? x.resumen : undefined;
     const categoria = typeof x.categoria === "string" && x.categoria.trim() ? x.categoria.trim() : undefined;
-    if (!resumen && !categoria) throw new Error(`Cambio de compra ${i + 1}: falta qué cambiar (resumen o categoría)`);
+    const nuevoMonto = Math.abs(Number(x.monto));
+    const cuotas = Number(x.cuotas);
+    const montoOk = Number.isFinite(nuevoMonto) && nuevoMonto > 0;
+    const cuotasOk = Number.isInteger(cuotas) && cuotas >= 1 && cuotas <= 60;
+    if (!resumen && !categoria && !montoOk && !cuotasOk) {
+      throw new Error(`Cambio de compra ${i + 1}: falta qué cambiar (resumen, categoría, monto o cuotas)`);
+    }
     const monto = Number(x.buscar.monto);
     return {
       buscar: {
@@ -327,6 +338,8 @@ export function parseImport(text: string): ImportFile {
       },
       resumen,
       categoria,
+      monto: montoOk ? Math.round(nuevoMonto * 100) / 100 : undefined,
+      cuotas: cuotasOk ? cuotas : undefined,
     };
   });
   return { categorias, movimientos, cambios, fusionar, tarjetas, patrimonio, compras, fijos, cambiosCompras };
@@ -653,7 +666,11 @@ export function planPurchaseChanges(file: ImportFile, purchases: Purchase[], car
     const cat = resolveCategory(change.categoria, "expense", categories);
     const fromPeriod = target ? nextPurchasePeriod(target) : null;
     const same =
-      !!target && (!change.resumen || change.resumen === fromPeriod) && (!change.categoria || target.category_id === cat.category?.id);
+      !!target &&
+      (!change.resumen || change.resumen === fromPeriod) &&
+      (!change.categoria || target.category_id === cat.category?.id) &&
+      (change.monto === undefined || Math.abs(Number(target.total_amount) - change.monto) < 0.005) &&
+      (change.cuotas === undefined || target.installments === change.cuotas);
     return { key, change, target, card, ...cat, fromPeriod, same, problem, include: !problem && !same };
   });
 }
