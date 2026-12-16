@@ -338,6 +338,12 @@ export default function Importar() {
       // 10. Compras con tarjeta ya cargadas: resumen, categoría, monto o cuotas (se regeneran sus cuotas)
       for (const x of chosenPurchaseChanges) {
         const p = x.target!;
+        if (x.change.borrar) {
+          // Las cuotas y la división se borran en cascada
+          const { error: err } = await db.from("purchases").delete().eq("id", p.id);
+          if (err) throw new Error(`No pude borrar la compra “${p.description}”: ${err.message}`);
+          continue;
+        }
         const from = Math.max(1, p.from_installment);
         const installments = x.change.cuotas ?? p.installments;
         const ok = await savePurchase({
@@ -749,6 +755,7 @@ function PurchaseChangeRow({ x, onToggle }: { x: PlannedPurchaseChange; onToggle
   const p = x.target;
   const mes = (ym: string) => new Date(`${ym}-01T00:00`).toLocaleDateString("es-AR", { month: "short", year: "2-digit" }).replace(".", "");
   const edits: string[] = [];
+  if (p && x.change.borrar) edits.push(`se borra${x.change.motivo ? `: ${x.change.motivo}` : ""}`);
   if (p && x.change.resumen && x.change.resumen !== x.fromPeriod) edits.push(`se paga desde ${mes(x.fromPeriod!)} → ${mes(x.change.resumen)}`);
   if (p && x.change.categoria) {
     const from = categories.find((c) => c.id === p.category_id)?.name ?? "Sin categoría";

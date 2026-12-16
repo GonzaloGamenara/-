@@ -50,6 +50,7 @@ import { periodForPurchase } from "./cards";
  * Cambios sobre compras con tarjeta ya cargadas (resumen en que empiezan a pagarse, categoría, monto total y/o cuotas):
  *   "cambios_compras": [{ "buscar": { "tarjeta": "Visa Galicia", "nota": "Zapatillas" }, "resumen": "2026-12", "categoria": "Ropa" }]
  *   { "buscar": { "tarjeta": "Visa Galicia", "nota": "Zapatillas" }, "monto": 95999.22, "cuotas": 3 }
+ *   { "buscar": { "tarjeta": "Visa Galicia", "nota": "Publicidad", "monto": 125000 }, "borrar": true, "motivo": "Repetida" }
  * "buscar" tiene que encontrar exactamente un movimiento (fecha exacta, monto con
  * signo y, si se pasan, un texto que contenga la nota y/o el nombre de su categoría).
  */
@@ -136,6 +137,9 @@ export interface ImportPurchaseChange {
   monto?: number;
   /** Nueva cantidad de cuotas */
   cuotas?: number;
+  /** Borrar la compra (con sus cuotas) */
+  borrar?: boolean;
+  motivo?: string;
 }
 
 export interface ImportFile {
@@ -325,7 +329,8 @@ export function parseImport(text: string): ImportFile {
     const cuotas = Number(x.cuotas);
     const montoOk = Number.isFinite(nuevoMonto) && nuevoMonto > 0;
     const cuotasOk = Number.isInteger(cuotas) && cuotas >= 1 && cuotas <= 60;
-    if (!resumen && !categoria && !montoOk && !cuotasOk) {
+    const borrar = x.borrar === true;
+    if (!borrar && !resumen && !categoria && !montoOk && !cuotasOk) {
       throw new Error(`Cambio de compra ${i + 1}: falta qué cambiar (resumen, categoría, monto o cuotas)`);
     }
     const monto = Number(x.buscar.monto);
@@ -340,6 +345,8 @@ export function parseImport(text: string): ImportFile {
       categoria,
       monto: montoOk ? Math.round(nuevoMonto * 100) / 100 : undefined,
       cuotas: cuotasOk ? cuotas : undefined,
+      borrar: borrar || undefined,
+      motivo: typeof x.motivo === "string" && x.motivo.trim() ? x.motivo.trim() : undefined,
     };
   });
   return { categorias, movimientos, cambios, fusionar, tarjetas, patrimonio, compras, fijos, cambiosCompras };
@@ -667,6 +674,7 @@ export function planPurchaseChanges(file: ImportFile, purchases: Purchase[], car
     const fromPeriod = target ? nextPurchasePeriod(target) : null;
     const same =
       !!target &&
+      !change.borrar &&
       (!change.resumen || change.resumen === fromPeriod) &&
       (!change.categoria || target.category_id === cat.category?.id) &&
       (change.monto === undefined || Math.abs(Number(target.total_amount) - change.monto) < 0.005) &&
